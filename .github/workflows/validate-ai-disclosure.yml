@@ -1,0 +1,93 @@
+name: Validate AI disclosure
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  merge_group:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  validate-pr-disclosure:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate PR body
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = context.payload.pull_request?.body || "";
+
+            function getValue(label) {
+              const re = new RegExp(`^-\\s*${label}:\\s*(.+)$`, "im");
+              const m = body.match(re);
+              return m ? m[1].trim() : null;
+            }
+
+            const assisted = getValue("AI-Assisted");
+            const tool = getValue("AI-Tool");
+            const model = getValue("AI-Model");
+            const role = getValue("AI-Role");
+            const confidence = getValue("Disclosure-Confidence");
+
+            const allowedAssisted = ["yes", "no"];
+            const allowedRole = ["none", "author", "editor", "reviewer"];
+            const allowedConfidence = ["high", "medium", "low"];
+
+            const errors = [];
+
+            if (!assisted || !allowedAssisted.includes(assisted.toLowerCase())) {
+              errors.push("AI-Assisted must be yes or no.");
+            }
+
+            if (!role || !allowedRole.includes(role.toLowerCase())) {
+              errors.push("AI-Role must be one of: none, author, editor, reviewer.");
+            }
+
+            if (!confidence || !allowedConfidence.includes(confidence.toLowerCase())) {
+              errors.push("Disclosure-Confidence must be one of: high, medium, low.");
+            }
+
+            if (!tool) {
+              errors.push("AI-Tool is required.");
+            }
+
+            if (!model) {
+              errors.push("AI-Model is required. Use none or unknown when needed.");
+            }
+
+            if (assisted && assisted.toLowerCase() === "no") {
+              if (tool.toLowerCase() !== "none") {
+                errors.push("AI-Tool must be none when AI-Assisted is no.");
+              }
+              if (model.toLowerCase() !== "none") {
+                errors.push("AI-Model must be none when AI-Assisted is no.");
+              }
+              if (role.toLowerCase() !== "none") {
+                errors.push("AI-Role must be none when AI-Assisted is no.");
+              }
+            }
+
+            if (assisted && assisted.toLowerCase() === "yes") {
+              if (tool.toLowerCase() === "none") {
+                errors.push("AI-Tool cannot be none when AI-Assisted is yes.");
+              }
+              if (role.toLowerCase() === "none") {
+                errors.push("AI-Role cannot be none when AI-Assisted is yes.");
+              }
+            }
+
+            if (errors.length) {
+              core.setFailed(errors.join("\n"));
+            } else {
+              core.info("PR AI disclosure looks valid.");
+            }
+
+  validate-merge-group:
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pass merge_group trigger
+        run: echo "Required for merge queue compatibility."
